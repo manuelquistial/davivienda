@@ -1,0 +1,11 @@
+**/target/
+**/node_modules/
+**/dist/
+**/storage/
+**/.env
+**/.DS_Store
+**/*.iml
+**/.idea/
+**/.vscode/
+*.log
+erl_crash.dump
