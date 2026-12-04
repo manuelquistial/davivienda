@@ -58,7 +58,7 @@ public class DocumentController {
             @RequestParam("author") String author,
             @RequestParam("category") String category,
             @RequestParam(value = "tags", required = false) String tags,
-            @RequestParam("version") String version
+            @RequestParam(value = "version", required = false) String version
     ) throws IOException {
         Document document = uploadDocumentUseCase.upload(new UploadDocumentUseCase.UploadDocumentCommand(
                 title,

@@ -15,6 +15,17 @@ import './App.css';
 
 type Tab = 'upload' | 'search' | 'viewer';
 
+function statusLabel(status: DocumentStatus): string {
+  switch (status) {
+    case 'INDEXADO':
+      return 'Disponible';
+    case 'ERROR':
+      return 'Error';
+    default:
+      return 'En proceso';
+  }
+}
+
 function statusClass(status: DocumentStatus): string {
   switch (status) {
     case 'INDEXADO':
@@ -28,7 +39,7 @@ function statusClass(status: DocumentStatus): string {
 
 export default function App() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<Tab>('upload');
+  const [tab, setTab] = useState<Tab>('search');
   const [uploads, setUploads] = useState<UploadResponse[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -41,7 +52,6 @@ export default function App() {
   const [author, setAuthor] = useState('');
   const [category, setCategory] = useState('');
   const [tags, setTags] = useState('');
-  const [version, setVersion] = useState('1.0');
   const [file, setFile] = useState<File | null>(null);
 
   const onEvent = useCallback(
@@ -55,8 +65,8 @@ export default function App() {
       );
       setToast(
         event.status === 'INDEXADO'
-          ? `«${event.title}» indexado`
-          : `«${event.title}» falló: ${event.errorMessage ?? 'error'}`,
+          ? `“${event.title}” ya está listo para buscar y leer.`
+          : `No se pudo procesar “${event.title}”. ${event.errorMessage ?? 'Revisa el archivo e inténtalo de nuevo.'}`,
       );
       queryClient.invalidateQueries({ queryKey: ['search'] });
       if (selectedId === event.documentId) {
@@ -70,20 +80,23 @@ export default function App() {
 
   const uploadMutation = useMutation({
     mutationFn: async () => {
-      if (!file) throw new Error('Selecciona un archivo');
+      if (!file) throw new Error('Elige un archivo para continuar');
       const form = new FormData();
       form.append('file', file);
       form.append('title', title);
       form.append('author', author);
       form.append('category', category);
       form.append('tags', tags);
-      form.append('version', version);
       return uploadDocument(form);
     },
     onSuccess: (data) => {
       setUploads((prev) => [data, ...prev]);
-      setToast(`Carga aceptada: ${data.id}`);
+      setToast(`Recibimos “${data.title}”. Lo estamos preparando…`);
       setFile(null);
+      setTitle('');
+      setAuthor('');
+      setCategory('');
+      setTags('');
     },
     onError: (err: Error) => setToast(err.message),
   });
@@ -109,37 +122,68 @@ export default function App() {
     return name.endsWith('.md') || name.endsWith('.markdown');
   }, [detailQuery.data]);
 
+  const openDocument = (id: string) => {
+    setSelectedId(id);
+    setTab('viewer');
+  };
+
   return (
-    <div className="app">
-      <header className="hero">
-        <p className="eyebrow">DocSearch</p>
-        <h1>Buscador y visor de documentos técnicos</h1>
-        <p className="subtitle">
-          Carga asíncrona, full-text con PostgreSQL (sin LIKE) y notificaciones SSE.
-        </p>
-        <nav className="tabs">
-          <button className={tab === 'upload' ? 'active' : ''} onClick={() => setTab('upload')}>
-            Cargar
-          </button>
-          <button className={tab === 'search' ? 'active' : ''} onClick={() => setTab('search')}>
+    <div className="shell">
+      <div className="atmosphere" aria-hidden="true" />
+
+      <header className="topbar">
+        <div className="brand-block">
+          <p className="brand">DocSearch</p>
+          <p className="brand-tag">Biblioteca técnica</p>
+        </div>
+        <nav className="nav" aria-label="Principal">
+          <button
+            type="button"
+            className={tab === 'search' ? 'active' : ''}
+            onClick={() => setTab('search')}
+          >
             Buscar
           </button>
-          <button className={tab === 'viewer' ? 'active' : ''} onClick={() => setTab('viewer')}>
-            Visor
+          <button
+            type="button"
+            className={tab === 'upload' ? 'active' : ''}
+            onClick={() => setTab('upload')}
+          >
+            Subir
+          </button>
+          <button
+            type="button"
+            className={tab === 'viewer' ? 'active' : ''}
+            onClick={() => setTab('viewer')}
+          >
+            Leer
           </button>
         </nav>
       </header>
 
+      <section className="intro">
+        <h1>Encuentra la guía correcta, sin perderte en carpetas.</h1>
+        <p>
+          Sube manuales y especificaciones, espéranos un momento mientras los
+          preparamos, y busca por lo que recuerdas del contenido.
+        </p>
+      </section>
+
       {toast && (
         <div className="toast" onClick={() => setToast(null)} role="status">
-          {toast}
+          <span>{toast}</span>
+          <span className="toast-dismiss">Cerrar</span>
         </div>
       )}
 
-      <main>
+      <main className="main">
         {tab === 'upload' && (
-          <section className="panel">
-            <h2>Carga de documento</h2>
+          <section className="panel" aria-labelledby="upload-title">
+            <div className="panel-head">
+              <h2 id="upload-title">Subir documento</h2>
+              <p>PDF, texto o Markdown. Completa los datos para que sea más fácil encontrarlo después.</p>
+            </div>
+
             <form
               className="form"
               onSubmit={(e) => {
@@ -147,78 +191,93 @@ export default function App() {
                 uploadMutation.mutate();
               }}
             >
-              <label>
-                Título
-                <input value={title} onChange={(e) => setTitle(e.target.value)} required />
-              </label>
-              <label>
-                Autor
-                <input value={author} onChange={(e) => setAuthor(e.target.value)} required />
-              </label>
-              <label>
-                Categoría
-                <input value={category} onChange={(e) => setCategory(e.target.value)} required />
-              </label>
-              <label>
-                Etiquetas
-                <input
-                  value={tags}
-                  onChange={(e) => setTags(e.target.value)}
-                  placeholder="spring, fts, arquitectura"
-                />
-              </label>
-              <label>
-                Versión
-                <input value={version} onChange={(e) => setVersion(e.target.value)} required />
-              </label>
-              <label>
-                Archivo (TXT, PDF, Markdown)
-                <input
-                  type="file"
-                  accept=".txt,.pdf,.md,.markdown,text/plain,application/pdf,text/markdown"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                  required
-                />
-              </label>
-              <button type="submit" disabled={uploadMutation.isPending}>
-                {uploadMutation.isPending ? 'Subiendo…' : 'Subir documento'}
+              <div className="form-grid">
+                <label>
+                  Título
+                  <input
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Ej. Guía de APIs internas"
+                    required
+                  />
+                </label>
+                <label>
+                  Autor
+                  <input
+                    value={author}
+                    onChange={(e) => setAuthor(e.target.value)}
+                    placeholder="Nombre o equipo"
+                    required
+                  />
+                </label>
+                <label className="span-2">
+                  Categoría
+                  <input
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                    placeholder="Arquitectura, Operaciones…"
+                    required
+                  />
+                </label>
+                <label className="span-2">
+                  Etiquetas
+                  <input
+                    value={tags}
+                    onChange={(e) => setTags(e.target.value)}
+                    placeholder="Separadas por coma: seguridad, pagos, onboarding"
+                  />
+                </label>
+                <label className="span-2 file-field">
+                  Archivo
+                  <input
+                    type="file"
+                    accept=".txt,.pdf,.md,.markdown,text/plain,application/pdf,text/markdown"
+                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                    required
+                  />
+                  <span className="file-hint">
+                    {file ? file.name : 'Arrastra o elige un archivo .pdf, .txt o .md'}
+                  </span>
+                </label>
+              </div>
+              <button type="submit" className="btn-primary" disabled={uploadMutation.isPending}>
+                {uploadMutation.isPending ? 'Subiendo…' : 'Subir a la biblioteca'}
               </button>
             </form>
 
-            <h3>Seguimiento en tiempo real</h3>
-            {uploads.length === 0 ? (
-              <p className="muted">Aún no hay cargas en esta sesión.</p>
-            ) : (
-              <ul className="upload-list">
-                {uploads.map((item) => (
-                  <li key={item.id}>
-                    <div>
-                      <strong>{item.title}</strong>
-                      <span className="muted">{item.id}</span>
-                    </div>
-                    <span className={statusClass(item.status)}>{item.status}</span>
-                    {item.status === 'INDEXADO' && (
-                      <button
-                        type="button"
-                        className="linkish"
-                        onClick={() => {
-                          setSelectedId(item.id);
-                          setTab('viewer');
-                        }}
-                      >
-                        Ver
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="recent">
+              <h3>Actividad reciente</h3>
+              {uploads.length === 0 ? (
+                <p className="empty">Todavía no has subido nada en esta sesión.</p>
+              ) : (
+                <ul className="upload-list">
+                  {uploads.map((item) => (
+                    <li key={item.id}>
+                      <div className="upload-meta">
+                        <strong>{item.title}</strong>
+                        <span>{new Date(item.createdAt).toLocaleString('es-CO')}</span>
+                      </div>
+                      <span className={statusClass(item.status)}>{statusLabel(item.status)}</span>
+                      {item.status === 'INDEXADO' && (
+                        <button type="button" className="btn-ghost" onClick={() => openDocument(item.id)}>
+                          Abrir
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </section>
         )}
 
         {tab === 'search' && (
-          <section className="panel">
-            <h2>Búsqueda full-text</h2>
+          <section className="panel" aria-labelledby="search-title">
+            <div className="panel-head">
+              <h2 id="search-title">Buscar en la biblioteca</h2>
+              <p>Escribe palabras o una frase. Revisamos títulos, datos del documento y el contenido.</p>
+            </div>
+
             <form
               className="search-bar"
               onSubmit={(e) => {
@@ -230,36 +289,40 @@ export default function App() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ej: arquitectura hexagonal, indexación, tsvector…"
+                placeholder="¿Qué necesitas encontrar?"
+                aria-label="Términos de búsqueda"
               />
-              <button type="submit">Buscar</button>
+              <button type="submit" className="btn-primary">
+                Buscar
+              </button>
             </form>
 
-            {searchQuery.isFetching && <p className="muted">Buscando…</p>}
+            {!submittedQuery && (
+              <p className="empty">Prueba con un tema, un componente o una frase que recuerdes del documento.</p>
+            )}
+            {searchQuery.isFetching && <p className="empty">Buscando…</p>}
             {searchQuery.isError && (
               <p className="error">{(searchQuery.error as Error).message}</p>
             )}
-            {searchQuery.data && (
+            {searchQuery.data && searchQuery.data.total === 0 && (
+              <p className="empty">No hay resultados para “{submittedQuery}”.</p>
+            )}
+            {searchQuery.data && searchQuery.data.total > 0 && (
               <>
-                <p className="muted">
-                  {searchQuery.data.total} resultado(s) · página {page + 1}/{totalPages} ·{' '}
-                  {searchQuery.data.tookMs} ms
+                <p className="results-meta">
+                  {searchQuery.data.total}{' '}
+                  {searchQuery.data.total === 1 ? 'resultado' : 'resultados'}
+                  <span>· página {page + 1} de {totalPages}</span>
                 </p>
                 <ul className="results">
                   {searchQuery.data.items.map((hit) => (
                     <li key={hit.id}>
-                      <button
-                        type="button"
-                        className="result"
-                        onClick={() => {
-                          setSelectedId(hit.id);
-                          setTab('viewer');
-                        }}
-                      >
+                      <button type="button" className="result" onClick={() => openDocument(hit.id)}>
                         <div className="result-head">
                           <strong>{hit.title}</strong>
-                          <span className="muted">
-                            {hit.category} · v{hit.version} · rank {hit.rank.toFixed(3)}
+                          <span>
+                            {hit.category}
+                            {hit.version ? ` · v${hit.version}` : ''}
                           </span>
                         </div>
                         <p
@@ -273,6 +336,7 @@ export default function App() {
                 <div className="pager">
                   <button
                     type="button"
+                    className="btn-ghost"
                     disabled={page <= 0}
                     onClick={() => setPage((p) => Math.max(0, p - 1))}
                   >
@@ -280,6 +344,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
+                    className="btn-ghost"
                     disabled={page + 1 >= totalPages}
                     onClick={() => setPage((p) => p + 1)}
                   >
@@ -292,19 +357,30 @@ export default function App() {
         )}
 
         {tab === 'viewer' && (
-          <section className="panel">
-            <h2>Visor</h2>
-            {!selectedId && <p className="muted">Selecciona un documento desde búsqueda o cargas.</p>}
-            {detailQuery.isFetching && <p className="muted">Cargando…</p>}
+          <section className="panel" aria-labelledby="viewer-title">
+            <div className="panel-head">
+              <h2 id="viewer-title">Documento</h2>
+              <p>Lee aquí el contenido preparado. Si lo necesitas, también puedes descargar el original.</p>
+            </div>
+
+            {!selectedId && (
+              <p className="empty">
+                Elige un resultado en Buscar, o abre un archivo disponible desde Subir.
+              </p>
+            )}
+            {detailQuery.isFetching && <p className="empty">Cargando documento…</p>}
             {detailQuery.isError && (
               <p className="error">{(detailQuery.error as Error).message}</p>
             )}
             {detailQuery.data && (
               <article className="viewer">
-                <header>
-                  <h3>{detailQuery.data.title}</h3>
+                <header className="viewer-head">
+                  <div>
+                    <h3>{detailQuery.data.title}</h3>
+                    <p className="viewer-file">{detailQuery.data.originalFilename}</p>
+                  </div>
                   <span className={statusClass(detailQuery.data.status)}>
-                    {detailQuery.data.status}
+                    {statusLabel(detailQuery.data.status)}
                   </span>
                 </header>
                 <dl className="meta">
@@ -322,14 +398,20 @@ export default function App() {
                   </div>
                   <div>
                     <dt>Etiquetas</dt>
-                    <dd>{detailQuery.data.tags || '—'}</dd>
+                    <dd>{detailQuery.data.tags || 'Sin etiquetas'}</dd>
                   </div>
                 </dl>
-                <a className="download" href={fileUrl(detailQuery.data.id)}>
-                  Descargar original
+                <a className="btn-ghost download" href={fileUrl(detailQuery.data.id)}>
+                  Descargar archivo original
                 </a>
                 <div className="body">
-                  {isMarkdown ? (
+                  {detailQuery.data.status !== 'INDEXADO' ? (
+                    <p className="empty">
+                      {detailQuery.data.status === 'ERROR'
+                        ? detailQuery.data.errorMessage || 'Este documento no se pudo preparar.'
+                        : 'Aún estamos preparando el contenido. Vuelve en un momento.'}
+                    </p>
+                  ) : isMarkdown ? (
                     <ReactMarkdown>{detailQuery.data.contentText ?? ''}</ReactMarkdown>
                   ) : (
                     <pre>{detailQuery.data.contentText}</pre>

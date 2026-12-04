@@ -1,11 +1,48 @@
+# Build
 **/target/
 **/node_modules/
 **/dist/
+**/dist-ssr/
+**/build/
+**/out/
+*.class
+*.jar
+*.war
+*.ear
+
+# Runtime / uploads
 **/storage/
+
+# Secrets & local env (keep *.example)
 **/.env
-**/.DS_Store
+**/.env.local
+**/.env.*.local
+!.env.example
+!**/.env.example
+
+# Logs & dumps
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+erl_crash.dump
+
+# Tests / coverage
+**/coverage/
+**/.nyc_output/
+**/jacoco/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE / editor
 **/*.iml
 **/.idea/
 **/.vscode/
-*.log
-erl_crash.dump
+*.swp
+*.swo
+*.suo
+*.ntvs*
+*.njsproj
+*.sln

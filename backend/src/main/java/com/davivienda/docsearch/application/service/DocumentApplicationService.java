@@ -83,7 +83,7 @@ public class DocumentApplicationService implements
                 command.author().trim(),
                 command.category().trim(),
                 normalizeTags(command.tags()),
-                command.versionLabel().trim(),
+                resolveVersion(command.versionLabel(), command.originalFilename()),
                 command.originalFilename(),
                 command.contentType(),
                 storagePath,
@@ -167,9 +167,8 @@ public class DocumentApplicationService implements
         if (command.content() == null || command.content().length == 0) {
             throw new ValidationException("El archivo es obligatorio");
         }
-        if (isBlank(command.title()) || isBlank(command.author())
-                || isBlank(command.category()) || isBlank(command.versionLabel())) {
-            throw new ValidationException("title, author, category y version son obligatorios");
+        if (isBlank(command.title()) || isBlank(command.author()) || isBlank(command.category())) {
+            throw new ValidationException("title, author y category son obligatorios");
         }
         String filename = command.originalFilename() == null ? "" : command.originalFilename();
         String extension = extensionOf(filename);
@@ -200,5 +199,24 @@ public class DocumentApplicationService implements
             return "";
         }
         return tags.trim();
+    }
+
+    /**
+     * La versión es metadato del documento, no algo que el usuario deba inventar en el formulario.
+     * Prioridad: valor explícito → patrón en el nombre del archivo (v1.2 / _1.0) → default 1.0.
+     */
+    static String resolveVersion(String explicitVersion, String originalFilename) {
+        if (explicitVersion != null && !explicitVersion.isBlank()) {
+            return explicitVersion.trim();
+        }
+        if (originalFilename != null) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                    .compile("(?:^|[ _.-])v?(\\d+(?:\\.\\d+){0,2})(?=[ _.-]|\\.|$)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                    .matcher(originalFilename);
+            if (matcher.find()) {
+                return matcher.group(1);
+            }
+        }
+        return "1.0";
     }
 }

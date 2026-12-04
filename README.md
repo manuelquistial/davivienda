@@ -1,97 +1,164 @@
-# DocSearch — Buscador y visor de documentos técnicos
+# DocSearch
 
-Aplicación full stack para carga asíncrona, indexación, búsqueda full-text (sin `LIKE`) y visualización de documentos técnicos (TXT, PDF, Markdown), con notificaciones en tiempo real vía SSE.
+Aplicación web para gestionar documentación técnica: subir archivos (TXT, PDF o Markdown), indexarlos en segundo plano y encontrarlos con búsqueda de texto completo — incluyendo metadatos y contenido — con tiempos de respuesta bajos. 
 
-## Stack
+---
 
-| Capa | Tecnología |
-|------|------------|
-| Backend | Java 21, Spring Boot 3, Spring AMQP, Spring Data JPA |
-| Búsqueda | PostgreSQL Full-Text Search (`tsvector` + GIN) |
+## Cómo está hecho
+
+| Pieza | Elección |
+|-------|----------|
+| API | Java 21, Spring Boot 3 |
+| UI | React + Vite + TypeScript |
+| Datos y búsqueda | PostgreSQL 16 (full-text con `tsvector` + GIN) |
 | Cola | RabbitMQ |
-| Realtime | Server-Sent Events (`SseEmitter`) |
-| Frontend | React + Vite + TypeScript |
-| Infra | Docker Compose, Flyway |
+| Tiempo real | Server-Sent Events |
+| Empaquetado | Docker Compose |
 
-Arquitectura hexagonal documentada en [`docs/architecture.md`](docs/architecture.md). Uso de IA en [`docs/ia.md`](docs/ia.md).
+El backend sigue una arquitectura hexagonal (puertos y adaptadores): el dominio no conoce JPA, Rabbit ni el disco.
 
-## Arranque rápido (Docker)
+**Flujo en corto:** el cliente sube un archivo y recibe de inmediato un id con estado `PROCESANDO`. Un worker consume el job, extrae texto, actualiza el índice y emite un evento; el navegador lo recibe por SSE y pasa el documento a `INDEXADO` (o `ERROR`) sin refrescar ni hacer polling.
 
-```bash
-docker compose up --build
-```
+---
 
-- Frontend: http://localhost:3000  
-- API / Swagger: http://localhost:8088/swagger-ui.html  
-- RabbitMQ UI: http://localhost:15672 (guest/guest)
+## Arranque rápido
 
-> Nota: el API se publica en el host como **8088** (8080 suele estar ocupado). El frontend Docker usa el puerto **3000**.
-
-## Desarrollo local
-
-### Dependencias
-
-- JDK 21+ (probado con 22)
-- Maven 3.9+
-- Node 20+
-- PostgreSQL 16 y RabbitMQ (o solo infra vía Compose)
+Necesitas Docker Desktop (o Engine + Compose v2). Puertos libres en el host: `3000`, `8088`, `5432`, `5672`, `15672`.
 
 ```bash
-# Solo infra
-docker compose up -d postgres rabbitmq
-
-# Backend
-cd backend
-export JAVA_HOME=$(/usr/libexec/java_home -v 22)   # macOS ejemplo
-mvn spring-boot:run
-
-# Frontend
-cd frontend
-cp .env.example .env
-npm install
-npm run dev
+git clone <url-del-repo>
+cd davivienda
+docker compose up --build -d
 ```
 
-## API principal
+Espera a que el API responda sano:
 
-| Método | Ruta | Descripción |
-|--------|------|-------------|
-| `POST` | `/api/documents` | Multipart upload → `202` + `PROCESANDO` |
-| `GET` | `/api/documents/search?q=` | FTS + highlight + paginación |
-| `GET` | `/api/documents/{id}` | Detalle / visor |
-| `GET` | `/api/documents/{id}/file` | Descarga original |
-| `GET` | `/api/documents/events` | SSE `document.status` |
+```bash
+curl -s http://localhost:8088/actuator/health
+# {"status":"UP"}
+```
 
-### Ejemplo de carga
+| Qué | Dónde |
+|-----|--------|
+| Interfaz | http://localhost:3000 |
+| Swagger | http://localhost:8088/swagger-ui.html |
+| RabbitMQ UI | http://localhost:15672 (`guest` / `guest`) |
+
+La API se publica en el **8088** y la UI en el **3000** para no chocar con servicios locales habituales en 8080/5173.
+
+```bash
+docker compose down       # para contenedores
+docker compose down -v    # además borra datos (DB, archivos, broker)
+```
+
+---
+
+## Probar el flujo
+
+1. Abre http://localhost:3000.
+2. Sube un TXT, PDF o Markdown con título, autor, categoría y versión.
+3. En unos segundos el estado debería pasar a `INDEXADO` (toast / badge).
+4. Busca un término del documento: verás fragmentos resaltados y el tiempo de la consulta.
+5. Abre el resultado en el visor.
+
+Desde terminal (ajusta la ruta del archivo):
 
 ```bash
 curl -X POST http://localhost:8088/api/documents \
-  -F "file=@samples/arquitectura.md" \
+  -F "file=@./mi-documento.md" \
   -F "title=Guía de arquitectura" \
   -F "author=Equipo Plataforma" \
   -F "category=Arquitectura" \
   -F "tags=spring,fts,hexagonal" \
   -F "version=1.0"
+
+curl -s "http://localhost:8088/api/documents/search?q=hexagonal&page=0&pageSize=5"
 ```
 
-## Variables de entorno
+---
 
-- Backend: copia `backend/.env.example` y exporta las variables (o usa `docker compose`).
-- Frontend: copia `frontend/.env.example` → `.env` (`VITE_API_URL`).
+## API
+
+| Método | Ruta | Qué hace |
+|--------|------|----------|
+| `POST` | `/api/documents` | Sube archivo + metadatos → `202` con id y `PROCESANDO` |
+| `GET` | `/api/documents/search?q=&page=&pageSize=` | Búsqueda full-text, highlight y paginación |
+| `GET` | `/api/documents/{id}` | Detalle para el visor |
+| `GET` | `/api/documents/{id}/file` | Descarga del original |
+| `GET` | `/api/documents/events` | Stream SSE (`document.status`) |
+
+Contrato interactivo: Swagger en `/swagger-ui.html`.
+
+---
+
+## Desarrollo local
+
+**Infra** (Postgres + RabbitMQ):
+
+```bash
+docker compose up -d postgres rabbitmq
+```
+
+**Backend** (JDK 21+, Maven 3.9+):
+
+```bash
+cd backend
+export JAVA_HOME=$(/usr/libexec/java_home -v 22)   # ejemplo macOS
+export PATH="$JAVA_HOME/bin:$PATH"
+# Variables: ver backend/.env.example
+mvn spring-boot:run
+# http://localhost:8080
+```
+
+**Frontend** (Node 20+):
+
+```bash
+cd frontend
+cp .env.example .env
+# Si el API corre en local: VITE_API_URL=http://localhost:8080
+npm install
+npm run dev
+# http://localhost:5173
+```
+
+### Variables relevantes
+
+Backend (`backend/.env.example`): `DATABASE_*`, `RABBITMQ_*`, `STORAGE_PATH`, `SEARCH_LANGUAGE`, `MAX_FILE_SIZE`, `CORS_ORIGINS`.
+
+Frontend (`frontend/.env.example`): `VITE_API_URL` — URL del API **desde el navegador**. En Compose se fija en build-time a `http://localhost:8088`; si la cambias, hay que reconstruir la imagen del frontend.
+
+---
 
 ## Tests
 
 ```bash
-cd backend
-mvn test
+cd backend && mvn test
 ```
 
-Incluye unitarios de dominio/extractor y un test de integración (`DocumentSearchIntegrationTest`) con Testcontainers (PostgreSQL) que valida upload → indexación → FTS (`tsvector`/GIN, sin `LIKE`) y latencia menor a 1 s. Requiere Docker.
+Incluye pruebas de dominio/extractor y una de integración con Testcontainers (PostgreSQL) que ejercita carga → indexación → búsqueda. Hace falta Docker.
 
-## Flujo funcional
+```bash
+cd frontend && npm run build
+```
 
-1. El cliente sube un archivo con metadatos.
-2. La API persiste el documento en `PROCESANDO`, guarda el archivo y publica un job en RabbitMQ; responde de inmediato con `202`.
-3. Un listener extrae texto (PDFBox / UTF-8), actualiza `content_text` + `search_vector` y marca `INDEXADO` o `ERROR`.
-4. El evento de estado se publica por fanout AMQP y se emite a los clientes SSE.
-5. La búsqueda usa `websearch_to_tsquery` + `ts_rank` + `ts_headline` sobre índice GIN.
+---
+
+## Estructura del repo
+
+```text
+backend/          API Spring Boot + worker AMQP
+frontend/         SPA React
+docker-compose.yml
+```
+
+---
+
+## Si algo falla
+
+| Síntoma | Qué mirar |
+|---------|-----------|
+| Puerto ocupado | Ajusta el mapping en `docker-compose.yml` o libera el puerto |
+| API no llega a `UP` | `docker compose logs api postgres rabbitmq` |
+| Queda en `PROCESANDO` | Logs del `api` (extracción / cola) |
+| La UI no habla con el API | `VITE_API_URL` y rebuild del frontend |
+| CORS / SSE | Origen de la UI en `CORS_ORIGINS` |
